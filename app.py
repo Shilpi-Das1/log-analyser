@@ -42,6 +42,8 @@ def _save_upload(text: str, name: str) -> dict:
     return {"name": path.name, "size": len(text)}
 
 app = Flask(__name__)
+app.config["TEMPLATES_AUTO_RELOAD"] = True
+app.jinja_env.auto_reload = True
 app.config["MAX_CONTENT_LENGTH"] = 25 * 1024 * 1024
 
 
@@ -92,27 +94,14 @@ def healthz():
 
 @app.get("/api/status")
 def status():
-    active = llm.active_backend()
     return jsonify({
         "llm_configured": llm.configured(),
-        "llm_backend": active,
-        "llm_backend_label": llm.BACKENDS.get(active, active),
-        "llm_model": llm.model_of(active),
-        "llm_env_backend": config.LLM_BACKEND,
-        "llm_overridden": bool(llm.override()),
-        "llm_backends": llm.backends(),
+        "llm_backend": "orchestrate",
         "github_token": bool(config.GITHUB_TOKEN),
         "github_dry_run": config.GITHUB_DRY_RUN,
         "confidence_threshold": config.CONFIDENCE_THRESHOLD,
         "log_formats": ["auto", *parsers.FORMATS],
     })
-
-
-@app.post("/api/llm-backend")
-def set_llm_backend():
-    """Switch the LLM backend for all processes. {"backend": "watsonx"}; "default" restores the .env value."""
-    llm.set_backend(_body().get("backend", ""))
-    return status()
 
 
 @app.get("/api/samples")

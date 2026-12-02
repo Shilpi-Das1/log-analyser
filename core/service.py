@@ -19,7 +19,7 @@ RERUN_BRANCH_PREFIX = "log-analyser/"     # fix branches pushed by start_ci_reru
 META_KEYS = ("run_url", "run_number", "workflow", "branch", "sha", "artifact", "repo")
 
 
-# ── projects (thin wrappers so the web and MCP layers share one entry point) ──
+# â”€â”€ projects (thin wrappers so the web and MCP layers share one entry point) â”€â”€
 
 def list_projects() -> list[dict]:
     return projects.list_projects()
@@ -38,7 +38,7 @@ def refresh_project(name: str) -> dict:
     return projects.refresh(name)
 
 
-# ── runs ─────────────────────────────────────────────────────────────
+# â”€â”€ runs â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 def _run_view(run: dict) -> dict:
     tests = [{k: v for k, v in t.items() if k != "log"} for t in run["tests"]]
@@ -119,7 +119,7 @@ def list_runs(project: str = "") -> list[dict]:
             for r in runs if not project or r["project"] == project]
 
 
-# ── cases ────────────────────────────────────────────────────────────
+# â”€â”€ cases â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 def _root(case: dict):
     if not case.get("project"):
@@ -161,7 +161,7 @@ def _resolve_target_file(root, rel: str) -> str:
     a filename ("Foo.java") instead of the full repo-relative path.  Resolve it the
     same way stack-trace frames are resolved so patch generation works in all cases.
     """
-    # Direct hit — most common path
+    # Direct hit â€” most common path
     try:
         path = (root / rel).resolve()
         path.relative_to(root.resolve())
@@ -205,13 +205,12 @@ def _public(case: dict) -> dict:
 
 
 def _classify(case: dict) -> None:
-    backend = llm.active_backend()               # captured before the call: the UI may switch mid-analysis
     case["classification"] = classify(case)
-    case["llm"] = {"backend": backend, "model": llm.model_of(backend)}
+    case["llm"] = {"backend": "orchestrate", "model": "log_analysis_engine"}
     cls = case["classification"]
     case["history"].append({"at": store.now(), "category": cls["category"],
                             "confidence": cls["confidence"], "source": case["source"],
-                            "info_count": len(case["info"]), "backend": backend})
+                            "info_count": len(case["info"]), "backend": "orchestrate"})
 
 
 def _replay_from_kb(case: dict, root, entry: dict) -> bool:
@@ -327,7 +326,7 @@ def provide_info(case_id: str, answer: str, question: str = "",
     case = store.load("cases", case_id)
     rounds = len(case.get("info", []))
 
-    # Hard cap — no override; auto-draft issue and surface exhausted flag.
+    # Hard cap â€” no override; auto-draft issue and surface exhausted flag.
     if rounds >= config.MAX_INFO_ROUNDS_HARD:
         store.save("cases", case)
         try:
@@ -339,7 +338,7 @@ def provide_info(case_id: str, answer: str, question: str = "",
         result["analysis_exhausted"] = True
         return result
 
-    # Soft cap — blocked unless the caller explicitly opts in.
+    # Soft cap â€” blocked unless the caller explicitly opts in.
     if rounds >= config.MAX_INFO_ROUNDS and not force_continue:
         raise AppError(
             f"Max analysis rounds ({config.MAX_INFO_ROUNDS}) reached. "
@@ -382,7 +381,7 @@ def generate_patch(case_id: str, notes: str = "") -> dict:
     return _public(case)
 
 
-# ── rerun (uploaded log, or a GitHub Actions run that feeds the same function) ──
+# â”€â”€ rerun (uploaded log, or a GitHub Actions run that feeds the same function) â”€â”€
 
 def _drop_ci_branch(case: dict) -> None:
     """Delete the fix branch of an earlier CI rerun (best effort) and forget it."""
@@ -423,7 +422,7 @@ def submit_rerun(case_id: str, log_text: str) -> dict:
                              "text": match["log"][:config.MAX_INFO_CHARS], "at": store.now()})
         case["patch"] = None
         if exhausted:
-            # All patch attempts spent — skip further LLM re-analysis and go straight to issue.
+            # All patch attempts spent â€” skip further LLM re-analysis and go straight to issue.
             case["source"] = "llm"
             try:
                 store.save("cases", case)
@@ -518,7 +517,7 @@ def poll_ci_rerun(case_id: str) -> dict:
         return _abandon_ci(store.load("cases", case_id), f"The CI log could not be used: {exc}")
 
 
-# ── knowledge base ───────────────────────────────────────────────────
+# â”€â”€ knowledge base â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 def _save_kb(case: dict, status: str, link: str = "") -> dict:
     cls = case["classification"]
@@ -549,7 +548,7 @@ def kb_delete(entry_id: int, project: str = "") -> None:
     kb.delete(entry_id, project)
 
 
-# ── issue / PR drafts and publishing ─────────────────────────────────
+# â”€â”€ issue / PR drafts and publishing â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 def draft_issue(case_id: str, force: bool = False) -> dict:
     """Draft an issue. `force=True` (explicit user override) skips the product_bug/failed-rerun gate.

@@ -17,7 +17,7 @@ Diagrams: `docs/flow-diagram.md`. User docs: `README.md`.
 | Path | Role |
 |---|---|
 | `app.py` | Flask JSON API + `templates/index.html` (light-theme SPA, 3 tabs) |
-| `mcp_server.py` | 17 MCP tools (v2 API: `from mcp.server.mcpserver import MCPServer`, `@mcp.tool()`) |
+| `mcp_server.py` | 17 MCP tools (v2 API: `from mcp.server.mcpserver import MCPServer`, `@mcp.tool()`); `MCP_AUTH_TOKEN` enables bearer auth on streamable-http |
 | `run.py` | Container entrypoint: gunicorn (:5000) + MCP streamable-http (:8001/mcp). Linux only |
 | `core/service.py` | All orchestration; the only layer web/MCP call |
 | `core/projects.py` | Registry in `DATA_DIR/projects.json`; paths must stay inside `PROJECTS_ROOT` |
@@ -29,9 +29,8 @@ Diagrams: `docs/flow-diagram.md`. User docs: `README.md`.
 | `core/kb.py` | SQLite KB (`DATA_DIR/<project>/knowledge.db`), Jaccard similarity on normalised signatures; above 200 entries `norm_hash` + FTS5/BM25 pick ≤50 candidates to re-rank; `KB_MAX_ENTRIES` pruning |
 | `core/github.py` | REST client; every function takes `repo` first; dry-run support. `push_branch`/`open_pull_request` (split of PR creation), `dispatch_workflow`/`find_run`/`download_artifact`/`delete_branch` for CI reruns |
 | `core/store.py` | JSON store for `runs` (max 30) and `cases` (max 200) |
-| `core/llm.py` | The only entry point for LLM calls (`chat()`); dispatches on `LLM_BACKEND` (`bob_shell` default, `watsonx`, `http`) |
-| `core/llm_watsonx.py` | watsonx.ai backend (`ibm-watsonx-ai` `ModelInference.chat`); lazy, thread-safe shared client; needs `WATSONX_API_KEY` + `WATSONX_PROJECT_ID` |
-| `core/llm_bob.py` | Default backend: runs the `bob` CLI (like the original project). Prompt on stdin, `--mode ask`, empty workspace `DATA_DIR/bob-workspace`, key from `BOBSHELL_API_KEY` |
+| `core/llm.py` | The only entry point for LLM calls (`chat()`); delegates to `llm_orchestrate` |
+| `core/llm_orchestrate.py` | The only backend: POSTs to the Orchestrate agent `log_analysis_engine` (`/v1/orchestrate/{agent_id}/chat/completions`). IBM Cloud API key → IAM bearer token (cached, refreshed on 401). No Bob Shell, no direct model API |
 | `projects/demo-shop/` | Demo repo with a double-discount bug in `shop/pricing.py` |
 | `samples/` | Demo logs (pytest, JUnit XML, shell, go) |
 
@@ -57,10 +56,10 @@ Tests need no network, LLM or GitHub: `tests/conftest.py` isolates `DATA_DIR`/`P
 - Service functions raise `AppError` subclasses (`core/errors.py`); Flask maps them to JSON 4xx,
   MCP tools return `{"error": ...}`. Do not let those escape as 500s.
 - UI renders with `textContent` / DOM building only. Never use `innerHTML` with log or LLM text.
-- Config comes from `core/config.py` (parses `.env` itself; `LLM_*` or `BOB_*` names).
-- `core/config.py` also reads `WATSONX_*` (watsonx.ai backend) and `ANALYSE_WORKERS`.
-- The active LLM backend is `llm.active_backend()`: the UI override (`DATA_DIR/llm-backend.json`, set via `POST /api/llm-backend`)
-  or else `config.LLM_BACKEND`. Never read `config.LLM_BACKEND` directly to pick a backend. Cases record `llm: {backend, model}`.
+- Config comes from `core/config.py` (parses `.env` itself; `ORCHESTRATE_*` names for the agent).
+- Config comes from `core/config.py` (parses `.env` itself; `ORCHESTRATE_*` names for the agent).
+- `core/config.py` also reads `ANALYSE_WORKERS`.
+- Never add a Bob Shell, watsonx.ai or direct model-API path: all LLM work goes to the Orchestrate agent `log_analysis_engine`. Cases record `llm: {backend: orchestrate, model: log_analysis_engine}`.
 
 - `service.analyse_run` (MCP `analyse_all_failures`) analyses a run's failed tests in parallel (`ANALYSE_WORKERS` threads, max 20).
   Code that read-modify-writes a run/case file while analyses may run must use `store.update` (per-object lock file), never
@@ -96,8 +95,9 @@ Tests need no network, LLM or GitHub: `tests/conftest.py` isolates `DATA_DIR`/`P
 - `mcp` is 2.x: `FastMCP` does not exist; use `MCPServer`; client is `from mcp import Client`.
 - Windows: gunicorn does not run; use `python app.py`. `run.py` is for the Linux container.
 - Tooling quirk in some editors: multi-line `search_and_replace` can fail; prefer line-anchored diffs.
-- Docker image was not built in the authoring environment (no Docker). Build and smoke it before relying on it. It installs Bob Shell with the same installer as `docker/Dockerfile` in the parent repo; that step is unverified.
-- Bob Shell: the prompt must go on stdin (Windows command lines are limited to ~8 KB and `bob.cmd` goes through cmd.exe). A `401` in `bob run --log-level debug` / "Error while calling Bob's backend service" means an invalid `BOBSHELL_API_KEY`, not a code bug. `llm_bob` does not support `max_tokens`/`temperature` and reports estimated token counts.
+- Docker image was not built in the authoring environment (no Docker). Build and smoke it before relying on it.
+- Orchestrate agent: `log_analysis_engine` has no tools and a fixed model, so `max_tokens`/`temperature` passed to `llm.chat()` are ignored. Each call is a fresh thread. `IAM rejected the API key` means an invalid `ORCHESTRATE_API_KEY`. The agent must be deployed (`orchestrate agents deploy -n log_analysis_engine`) or the call returns an API error.
+- Orchestrate CLI on Windows: set `PYTHONIOENCODING=utf-8` or some commands crash on a unicode check mark. The CLI token expires after a few hours (`orchestrate env activate`); the app does not use it.
 
 ## Next steps (not built)
 

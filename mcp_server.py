@@ -1,8 +1,9 @@
-"""MCP server exposing the log analyser to agents (Bob, Claude, etc.).
+"""MCP server exposing the log analyser to agents (watsonx Orchestrate, etc.).
 
 Transports: stdio (default, for local agents) or streamable-http (Docker / remote).
 Publishing tools require `approved=true`; agents must show the draft to a human first.
 """
+import hmac
 import os
 import sys
 
@@ -155,13 +156,43 @@ def kb_search(project: str = "") -> list:
     return _run(service.kb_list, project)
 
 
+class BearerAuth:
+    """ASGI middleware: every HTTP request must carry `Authorization: Bearer <MCP_AUTH_TOKEN>`."""
+
+    def __init__(self, app, token: str):
+        self.app = app
+        self._expected = f"Bearer {token}".encode()
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "http":
+            given = dict(scope["headers"]).get(b"authorization", b"")
+            if not hmac.compare_digest(given, self._expected):
+                body = b'{"error": "unauthorized"}'
+                await send({"type": "http.response.start", "status": 401,
+                            "headers": [(b"content-type", b"application/json"),
+                                        (b"www-authenticate", b"Bearer"),
+                                        (b"content-length", str(len(body)).encode())]})
+                await send({"type": "http.response.body", "body": body})
+                return
+        await self.app(scope, receive, send)
+
+
 def main() -> None:
     transport = sys.argv[1] if len(sys.argv) > 1 else os.environ.get("MCP_TRANSPORT", "stdio")
     if transport == "stdio":
         mcp.run("stdio")
-    else:
-        mcp.run("streamable-http", host=os.environ.get("MCP_HOST", "0.0.0.0"),
-                port=int(os.environ.get("MCP_PORT", "8001")))
+        return
+    host = os.environ.get("MCP_HOST", "0.0.0.0")
+    port = int(os.environ.get("MCP_PORT", "8001"))
+    token = os.environ.get("MCP_AUTH_TOKEN", "").strip()
+    if not token:
+        print("WARNING: MCP_AUTH_TOKEN is not set - the MCP endpoint is unauthenticated. "
+              "Set it before exposing the port beyond localhost.", file=sys.stderr)
+        mcp.run("streamable-http", host=host, port=port)
+        return
+    import uvicorn
+    uvicorn.run(BearerAuth(mcp.streamable_http_app(host=host), token), host=host, port=port,
+                log_level="info")
 
 
 if __name__ == "__main__":

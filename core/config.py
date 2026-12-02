@@ -40,35 +40,16 @@ def _bool(name: str, default: bool = False) -> bool:
     return os.environ.get(name, str(default)).strip().lower() in ("1", "true", "yes", "on")
 
 
-# â”€â”€ LLM backend: bob_shell (Bob CLI subprocess, default), watsonx (watsonx.ai SDK) or http (OpenAI-compatible) â”€â”€
-LLM_BACKEND = _get("LLM_BACKEND", default="bob_shell")
-BOBSHELL_API_KEY = _get("BOBSHELL_API_KEY")
-BOB_SHELL_MODEL = _get("BOB_SHELL_MODEL", default="premium-ide")   # bob 1.x only
-BOB_SHELL_MODE = _get("BOB_SHELL_MODE")                            # default "ask": no file access
-
-# â”€â”€ HTTP backend (LLM_BACKEND=http) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-# LLM_* names win; BOB_* names are accepted so an existing .env can be reused.
-LLM_API_KEY = _get("LLM_API_KEY", "BOB_API_KEY")
-LLM_API_BASE = _get(
-    "LLM_API_BASE", "BOB_API_BASE",
-    default="https://api.us-east.bob.ibm.com/inference/v1/chat/completions",
-)
-LLM_MODEL = _get("LLM_MODEL", "BOB_MODEL", default="premium-ide")
-LLM_AUTH_STYLE = _get("LLM_AUTH_STYLE", default="auto")  # auto | x-api-key | bearer
-LLM_MAX_TOKENS = int(_get("LLM_MAX_TOKENS", default="2048"))
-LLM_TIMEOUT_S = int(_get("LLM_TIMEOUT_S", default="300"))
-
-# â”€â”€ watsonx.ai backend (LLM_BACKEND=watsonx) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-WATSONX_API_KEY = _get("WATSONX_API_KEY")
-WATSONX_PROJECT_ID = _get("WATSONX_PROJECT_ID")
-WATSONX_URL = _get("WATSONX_URL", default="https://us-south.ml.cloud.ibm.com")   # region endpoint
-WATSONX_MODEL_ID = _get("WATSONX_MODEL_ID", default="ibm/granite-4-h-small")
-
+# ── LLM work is done only by the watsonx Orchestrate agent `log_analysis_engine` ──
+ORCHESTRATE_API_KEY = _get("ORCHESTRATE_API_KEY")          # IBM Cloud API key (exchanged for an IAM token)
+ORCHESTRATE_URL = _get("ORCHESTRATE_URL")                  # https://api.<region>.watson-orchestrate.cloud.ibm.com/instances/<id>
+ORCHESTRATE_AGENT_ID = _get("ORCHESTRATE_AGENT_ID")        # UUID of log_analysis_engine (orchestrate agents list -v)
+LLM_TIMEOUT_S = int(_get("LLM_TIMEOUT_S", default="300"))  # per-call timeout for the agent
 # Concurrent LLM analyses per run (service.analyse_run); hard-capped at 20.
 ANALYSE_WORKERS = int(_get("ANALYSE_WORKERS", default="5"))
 
-# â”€â”€ Projects: every project's repo lives under PROJECTS_ROOT â”€â”€â”€â”€â”€â”€â”€â”€â”€
-PROJECTS_ROOT = Path(_get("PROJECTS_ROOT", default="/workspace/projects"))
+# ── Projects: every project's repo lives under PROJECTS_ROOT ─────────
+PROJECTS_ROOT = Path(_get("PROJECTS_ROOT", default=str(BASE_DIR / "projects")))
 
 # â”€â”€ GitHub (issues / pull requests) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 GITHUB_TOKEN = _get("GITHUB_TOKEN")

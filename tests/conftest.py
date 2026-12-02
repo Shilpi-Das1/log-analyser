@@ -28,6 +28,7 @@ def isolated(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "GITHUB_DRY_RUN", True)
     monkeypatch.setattr(config, "GITHUB_REPO", "")
     monkeypatch.setattr(config, "GITHUB_TOKEN", "")
+    monkeypatch.delenv("MCP_AUTH_TOKEN", raising=False)   # never inherit a real .env token
     locator.clear_index()
     yield repo
     locator.clear_index()

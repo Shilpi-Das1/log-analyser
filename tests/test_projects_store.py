@@ -291,3 +291,28 @@ def test_refresh_timeout_and_missing_binary(isolated, monkeypatch):
     with pytest.raises(AppError, match="not found"):
         projects.refresh("shop")
 
+def test_store_survives_files_pruned_by_a_concurrent_request(isolated, monkeypatch):
+    """Under a threaded server another request can prune a file between glob() and stat()/read."""
+    from pathlib import Path
+    a, b = store.new_id(), store.new_id()
+    store.save("runs", {"id": a})
+    store.save("runs", {"id": b})
+    real_stat, real_read = Path.stat, Path.read_text
+
+    def stat_gone(self, *args, **kw):
+        if self.name == f"{a}.json":
+            raise FileNotFoundError(str(self))
+        return real_stat(self, *args, **kw)
+
+    monkeypatch.setattr(Path, "stat", stat_gone)
+    assert [r["id"] for r in store.list_all("runs")] == [b]
+    store._prune("runs")                      # must not raise either
+    monkeypatch.setattr(Path, "stat", real_stat)
+
+    def read_gone(self, *args, **kw):
+        if self.name == f"{a}.json":
+            raise FileNotFoundError(str(self))
+        return real_read(self, *args, **kw)
+
+    monkeypatch.setattr(Path, "read_text", read_gone)
+    assert [r["id"] for r in store.list_all("runs")] == [b]

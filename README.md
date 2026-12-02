@@ -19,7 +19,7 @@ Diagrams: [`docs/flow-diagram.md`](docs/flow-diagram.md) · Context for agents: 
 2. **Upload a log** → deterministic parser (no LLM) produces per-test results. Parse errors count as failed; skipped tests are never analysed.
 3. **Analyse a failed test**
    - **Knowledge base first**: a *verified* fix with similarity ≥ `KB_MATCH_THRESHOLD` is replayed against the current file — no LLM call.
-   - **Otherwise the LLM** classifies the failure (`test_bug | product_bug | env_infra | flaky_timeout | unknown`) using the stack-trace source from the project repo.
+   - **Otherwise the Orchestrate agent** (`log_analysis_engine`) classifies the failure (`test_bug | product_bug | env_infra | flaky_timeout | unknown`) using the stack-trace source from the project repo.
 4. **Interactive loop**: below the confidence threshold the UI asks specific questions; answers are
    added as evidence and the analysis re-runs. A timeout without a stated *waiting_on* is capped at
    0.4 confidence and forces follow-up questions.
@@ -45,29 +45,15 @@ Diagrams: [`docs/flow-diagram.md`](docs/flow-diagram.md) · Context for agents: 
 |---|---|---|
 | Python 3.12+ | ✅ Required | Not needed |
 | Docker + Docker Compose | Not needed | ✅ Required |
-| Bob Shell CLI + `BOBSHELL_API_KEY` | ✅ `bob` on PATH (bob 2.x) | Installed in the image; only the key is needed |
+| watsonx Orchestrate agent `log_analysis_engine` + IBM Cloud API key | ✅ Required | ✅ Required (passed through `.env`) |
 | GitHub token | Optional | Optional |
-| `ibm-watsonx-ai` + watsonx.ai credentials | Only for `LLM_BACKEND=watsonx` | Installed from `requirements.txt` |
-
-### LLM backends
-
-`LLM_BACKEND` in `.env` is the default. The header dropdown in the web UI overrides it for all processes (web workers and
-the MCP server) until you pick **.env default** again. The choice is stored in `DATA_DIR/llm-backend.json`, survives restarts,
-and only configured backends can be selected. The header pill shows the active backend and model, and each analysis records
-the backend and model that produced it. The UI has no authentication, so anyone who can open it can switch the backend.
-
-| `LLM_BACKEND` | Needs | Notes |
-|---|---|---|
-| `bob_shell` (default) | `BOBSHELL_API_KEY`, `bob` CLI | One CLI process per call; ignores `max_tokens`/`temperature` |
-| `watsonx` | `WATSONX_API_KEY`, `WATSONX_PROJECT_ID`, `WATSONX_URL` (region endpoint), `WATSONX_MODEL_ID` | `ibm-watsonx-ai` SDK; honours `max_tokens`/`temperature` |
-| `http` | `LLM_API_KEY`, `LLM_API_BASE` | Any OpenAI-compatible endpoint |
 
 ### Parallel analysis
 
 The MCP tool `analyse_all_failures(run_id, batch_size=0)` analyses all failed tests of a run concurrently
 (`batch_size` 0 = `ANALYSE_WORKERS`, default 5, max 20). Knowledge-base hits and already-analysed tests need no LLM call, and
 one failing test never aborts the rest. Keep `ANALYSE_WORKERS` within your LLM plan's rate limit
-(watsonx.ai Lite: 2 requests/s; Essentials/Standard: 8).
+(the Orchestrate plan's rate limit).
 
 ---
 
@@ -77,7 +63,7 @@ one failing test never aborts the rest. Keep `ANALYSE_WORKERS` within your LLM p
 
 ```bash
 cp .env.example .env
-# Edit .env: set BOBSHELL_API_KEY (IBM Bob IDE -> Settings -> API Keys -> Shell)
+# Edit .env: set ORCHESTRATE_API_KEY, ORCHESTRATE_URL and ORCHESTRATE_AGENT_ID (see Configuration)
 docker compose up --build
 ```
 
@@ -134,7 +120,7 @@ pip install -r requirements.txt
 
 ```powershell
 Copy-Item .env.example .env
-# Open .env and set BOBSHELL_API_KEY (and optionally GITHUB_TOKEN, GITHUB_REPO)
+# Open .env and set ORCHESTRATE_API_KEY, ORCHESTRATE_URL, ORCHESTRATE_AGENT_ID (and optionally GITHUB_TOKEN, GITHUB_REPO)
 ```
 
 ### 4 — Set the projects root (optional)
@@ -155,6 +141,8 @@ python app.py
 
 ```powershell
 python mcp_server.py streamable-http   # listens on http://localhost:8001/mcp
+# Production / any non-local exposure: require a bearer token (401 without it)
+$env:MCP_AUTH_TOKEN = "<long random secret>"; python mcp_server.py streamable-http
 # or:
 python mcp_server.py                   # stdio mode (for local MCP clients)
 ```
@@ -179,73 +167,21 @@ Copy `.env.example` to `.env` and edit the values below.
 
 | Variable | Default | Description |
 |---|---|---|
-| `LLM_API_KEY` | *(empty)* | **Required.** Your LLM API key |
-| `LLM_API_BASE` | IBM Bob inference URL | OpenAI-compatible chat completions endpoint |
-| `LLM_MODEL` | `premium-ide` | Model name to use |
-| `LLM_AUTH_STYLE` | `auto` | `auto` / `bearer` / `x-api-key` |
+| `ORCHESTRATE_API_KEY` | *(empty)* | **Required.** IBM Cloud API key; exchanged for a short-lived IAM token |
+| `ORCHESTRATE_URL` | *(empty)* | **Required.** Instance service URL (Orchestrate → profile → Settings → API details) |
+| `ORCHESTRATE_AGENT_ID` | *(empty)* | **Required.** `id` of `log_analysis_engine` (`orchestrate agents list -v`) |
+| `LLM_TIMEOUT_S` | `300` | Per-call timeout for the agent |
 | `PROJECTS_HOST_PATH` | `./projects` | Host path mounted into the container (Docker only) |
 | `PROJECTS_ROOT` | `/workspace/projects` | Projects root for local runs |
 | `GITHUB_TOKEN` | *(empty)* | GitHub token (`repo` scope, or fine-grained Issues + Contents + PRs write) |
 | `GITHUB_REPO` | *(empty)* | Fallback repo `owner/name` for projects without their own |
 | `GITHUB_DRY_RUN` | `true` | `true` → never call GitHub write APIs; returns placeholder URLs |
 | `CONFIDENCE_THRESHOLD` | `0.6` | Minimum confidence to skip follow-up questions |
-| `KB_MATCH_THRESHOLD` | `0.8` | Minimum similarity for a KB fix to be reused without LLM |
-| `KB_MAX_ENTRIES` | `5000` | Per-project KB cap; open issues, then suggestions, then least-used entries are pruned first |
-| `CI_TIMEOUT_S` | `1800` | A CI rerun with no finished run after this long is abandoned (branch deleted) |
+| `KB_MATCH_THRESHOLD` | `0.8` | Minimum similarity for a KB fix to be reused without calling the agent |
 
-### Knowledge-base search at scale
-
-Each project has its own SQLite file. Up to 200 entries the whole project KB is scored (exact). Above
-that, an indexed hash of the normalised signature plus an SQLite FTS5 (BM25) query selects at most 50
-candidates, and only those are re-ranked with the existing Jaccard score, so lookup cost stays bounded.
-Without FTS5 in the SQLite build it falls back to the full scan. Older databases are migrated on first open.
-Auto-replay rules are unchanged (verified + stored patch + score ≥ `KB_MATCH_THRESHOLD`).
-
-## 🚀 CI rerun (GitHub Actions)
-
-Per project set `ci_workflow` (workflow file name, e.g. `rerun.yml`) and optionally `ci_artifact`
-(default `rerun-log`) when adding it. `GITHUB_TOKEN` additionally needs **Actions: write** (plus Contents and
-Pull requests write). With `GITHUB_DRY_RUN=true` nothing is pushed or dispatched and the case falls back to log upload.
-
-The workflow must exist on the repository's default branch, accept `workflow_dispatch` inputs, run only the
-failing test on the fix branch and upload its log:
-
-```yaml
-# .github/workflows/rerun.yml
-name: rerun
-on:
-  workflow_dispatch:
-    inputs:
-      test_id: { description: "Test to rerun", required: true }
-      case_id: { description: "Log Analyser case", required: false }
-permissions:
-  contents: read            # no secrets, read-only: this runs generated code
-jobs:
-  rerun:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - run: pip install -r requirements.txt pytest
-      - run: pytest "${{ inputs.test_id }}" -v 2>&1 | tee rerun.log
-        shell: bash
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with: { name: rerun-log, path: rerun.log }
-```
-
-Safety: starting a run needs explicit approval (UI confirmation / `approved=true`), runs per case are capped at 3,
-and a branch is only deleted if it was created by this tool (`log-analyser/…`).
-
-
-**Telling reruns from real failures.** If CI posts a log to `/api/runs` from a `log-analyser/*` branch (for
-example when your normal CI also runs on fix branches), the run is tagged `origin: "ci_rerun"` and linked to its
-case (`rerun_of`, remembered even after the branch is deleted). It shows a **CI rerun** badge, has no Analyse
-buttons, and `analyse_failure` refuses it, so a patch verification is never triaged as a new failure. A person's
-upload is never blocked. Better still, exclude `log-analyser/**` from your normal CI `push` branches so only the
-rerun workflow runs on fix branches (ocs-quota's `ci.yml` does this).
-
-
-> A `401` / "Error while calling Bob's backend service" from `bob` means the key is expired or invalid; create a new one in the Bob IDE.
+All analysis, classification and patch generation goes through the Orchestrate agent. There is no Bob Shell and no direct model API call. Deploy the agent once with
+`orchestrate agents import -f orchestrate/agents/log_analysis_engine.yaml` then `orchestrate agents deploy -n log_analysis_engine`.
+An `IAM rejected the API key` error means `ORCHESTRATE_API_KEY` is invalid or revoked.
 
 ---
 
@@ -287,7 +223,7 @@ Errors are returned as `{"error": "..."}` (never as 500s).
 
 ```
 app.py              Flask JSON API + single-page UI
-mcp_server.py       14 MCP tools (v2 MCPServer API)
+mcp_server.py       17 MCP tools (v2 MCPServer API)
 run.py              Linux container entrypoint (gunicorn + MCP)
 core/
   config.py         Env-var parsing (.env loaded here)
@@ -301,8 +237,8 @@ core/
   kb.py             SQLite knowledge base (DATA_DIR/knowledge.db)
   github.py         GitHub REST client; dry-run support
   store.py          JSON store: last 30 runs, last 200 cases
-  llm.py            Single LLM call point (dispatches to llm_bob or HTTP)
-  llm_bob.py        Bob Shell CLI backend (prompt on stdin, `ask` mode, empty workspace)
+  llm.py            Single LLM call point (delegates to llm_orchestrate)
+  llm_orchestrate.py  Calls the Orchestrate agent log_analysis_engine (IAM token, chat/completions)
   errors.py         AppError subclasses (mapped to JSON 4xx)
 templates/          Single-page UI (light theme, 3 tabs)
 samples/            Demo logs (pytest, JUnit XML, shell, Go)
@@ -319,4 +255,4 @@ docs/               Flow diagrams
 - One file per patch / PR. PRs are created via the GitHub Contents API, so the mounted repo is never written to.
 - KB matching uses Jaccard token similarity on normalised error text (no embeddings).
 - Data retention: last **30 runs** and **200 cases** are kept; the KB is not pruned automatically.
-- `run.py` (gunicorn) is **Linux-only**. On Windows run `python app.py` and `python mcp_server.py` separately.
+- `run.py` (gunicorn) is **Linux-only**. On Windows production use `python -m waitress --listen=0.0.0.0:5000 --threads=8 app:app` and `python mcp_server.py streamable-http` separately.

@@ -143,3 +143,31 @@ def test_upload_limit_returns_json(client, monkeypatch):
     r = client.post("/api/runs", data={"project": "shop", "file": (io.BytesIO(b"x" * 100), "a.log")},
                     content_type="multipart/form-data")
     assert r.status_code == 413 and "too large" in r.get_json()["error"]
+
+
+def test_uploads_list_get_delete(client, monkeypatch, tmp_path):
+    monkeypatch.setattr("core.config.UPLOADS_DIR", tmp_path / "uploads")
+    assert client.get("/api/uploads").get_json() == []
+    app_module._save_upload("hello log", "my.log")
+    listed = client.get("/api/uploads").get_json()
+    assert [u["name"] for u in listed] == ["my.log"] and listed[0]["size"] == 9
+    assert client.get("/api/uploads/my.log").get_json() == {"name": "my.log", "text": "hello log"}
+    assert client.get("/api/uploads/missing.log").status_code == 400
+    assert client.delete("/api/uploads/my.log").get_json() == {"deleted": "my.log"}
+    assert client.delete("/api/uploads/my.log").get_json() == {"deleted": "my.log"}
+    assert client.get("/api/uploads").get_json() == []
+
+
+def test_clone_route_passes_fields_to_projects(client, monkeypatch):
+    seen = {}
+
+    def fake_clone(**kw):
+        seen.update(kw)
+        return {"name": "demo"}
+
+    monkeypatch.setattr("core.projects.clone_project", fake_clone)
+    r = client.post("/api/projects/clone", json={"git_url": "https://x/y.git", "name": "demo", "token": "t",
+                                                  "log_format": "pytest", "github_repo": "o/r", "domain_hint": "d"})
+    assert r.status_code == 201 and r.get_json() == {"name": "demo"}
+    assert seen == {"git_url": "https://x/y.git", "name": "demo", "token": "t", "log_format": "pytest",
+                    "github_repo": "o/r", "domain_hint": "d", "ci_workflow": "", "ci_artifact": ""}

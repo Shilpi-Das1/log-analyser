@@ -4,24 +4,17 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     DATA_DIR=/data \
     PROJECTS_ROOT=/workspace/projects \
-    LLM_BACKEND=bob_shell \
-    NODE_OPTIONS=--use-openssl-ca \
     PORT=5000 \
     MCP_PORT=8001
 
 WORKDIR /app
 
 COPY requirements.txt .
-# git: used by the planned Jenkins/branch flow; curl + nodejs/npm: Bob Shell CLI (same as docker/Dockerfile).
-RUN apt-get update && apt-get install -y --no-install-recommends git curl ca-certificates nodejs npm \
+# git: used by the planned Jenkins/branch flow and by "Clone from Git URL".
+# Auth for the Orchestrate agent is NOT baked in: pass ORCHESTRATE_* at runtime (--env-file .env).
+RUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates \
     && rm -rf /var/lib/apt/lists/* \
     && pip install --no-cache-dir -r requirements.txt
-
-# Bob Shell CLI (official installer). The licence is accepted once at build time as root, and the
-# resulting ~/.bob state is copied to the app user so the first run does not prompt.
-# Auth is NOT baked in: pass BOBSHELL_API_KEY at runtime (--env-file .env).
-RUN curl -fsSL https://bob.ibm.com/download/bobshell.sh | bash \
-    && (HOME=/root bob --accept-license </dev/null 2>&1; true)
 
 COPY . .
 
@@ -29,7 +22,6 @@ COPY . .
 # /workspace/projects is where the repositories under analysis are mounted (read-only is enough).
 RUN useradd --create-home --uid 10001 appuser \
     && mkdir -p /data /workspace/projects \
-    && if [ -d /root/.bob ]; then cp -r /root/.bob /home/appuser/.bob; fi \
     && chown -R appuser:appuser /data /app /home/appuser
 USER appuser
 

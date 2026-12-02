@@ -53,10 +53,26 @@ def load(kind: str, obj_id: str) -> dict:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+def _by_mtime(kind: str) -> list:
+    """Stored files, newest first. A file pruned by a concurrent request/process is skipped."""
+    stamped = []
+    for p in _dir(kind).glob("*.json"):
+        try:
+            stamped.append((p.stat().st_mtime, p))
+        except FileNotFoundError:
+            continue
+    return [p for _, p in sorted(stamped, key=lambda t: t[0], reverse=True)]
+
+
 def list_all(kind: str) -> list[dict]:
     """All stored objects, newest first."""
-    files = sorted(_dir(kind).glob("*.json"), key=lambda p: p.stat().st_mtime, reverse=True)
-    return [json.loads(p.read_text(encoding="utf-8")) for p in files]
+    out = []
+    for p in _by_mtime(kind):
+        try:
+            out.append(json.loads(p.read_text(encoding="utf-8")))
+        except FileNotFoundError:
+            continue
+    return out
 
 
 @contextmanager
@@ -95,6 +111,5 @@ def update(kind: str, obj_id: str, change) -> dict:
 
 
 def _prune(kind: str) -> None:
-    files = sorted(_dir(kind).glob("*.json"), key=lambda p: p.stat().st_mtime, reverse=True)
-    for old in files[_LIMITS[kind]():]:
+    for old in _by_mtime(kind)[_LIMITS[kind]():]:
         old.unlink(missing_ok=True)

@@ -1,13 +1,13 @@
 # MCP Tools Reference
 
 The log analyser exposes **17 tools** over the MCP protocol.  
-Each tool is an independent capability; an agent (Bob, watsonx Orchestrate, or any MCP client)
+Each tool is an independent capability; an agent (watsonx Orchestrate or any MCP client)
 calls them in sequence to triage a CI failure end-to-end.
 
 Start the server:
 
 ```powershell
-# stdio (local agent / Bob Shell)
+# stdio (local agent)
 python mcp_server.py
 
 # HTTP (watsonx Orchestrate, remote agents)
@@ -33,7 +33,7 @@ list_projects
 
 ## 4 Collaborator Agents for watsonx Orchestrate
 
-> Optional. The web UI and the MCP server work without Orchestrate. Before connecting it, add authentication to the MCP endpoint.
+> Optional. The web UI and the MCP server work without Orchestrate. Before exposing the MCP endpoint, set `MCP_AUTH_TOKEN`: requests must then send `Authorization: Bearer <token>`. `orchestrate/deploy.ps1 -McpToken` registers the same token in an Orchestrate connection.
 > A simpler split is two agents: **Triage** (read and draft tools) and **Publisher** (`create_issue`, `create_pull_request`, `start_ci_rerun`).
 
 Orchestrate calls sub-agents **"collaborator agents"**. Create one agent per group below in the

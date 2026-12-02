@@ -16,7 +16,7 @@ flowchart TD
 
     D --> E{"Project KB<br/>verified fix, similarity ≥ 0.8?"}
     E -->|Yes| F["Replay stored fix blocks on current code<br/>no LLM call"]
-    E -->|No| G["LLM analysis via the LLM router<br/>Bob Shell or watsonx.ai (UI switch)<br/>category, evidence, confidence<br/>source lookup from project repo"]
+    E -->|No| G["LLM analysis via llm.chat()<br/>Orchestrate agent log_analysis_engine<br/>category, evidence, confidence<br/>source lookup from project repo"]
     G --> H{"Confident?"}
     H -->|No| I["Ask user for more info<br/>re-analyse with the answers<br/>(soft cap: 3 rounds, hard cap: 5 rounds)"]
     I -->|"rounds < soft cap (3)"| G
@@ -71,17 +71,12 @@ flowchart TB
         KB[("kb.py<br/>SQLite + FTS5")]
         GH["github.py<br/>approval gate, dry-run, CI rerun"]
         ST[("store.py<br/>runs and cases, JSON<br/>per-object lock files")]
-        ROUTER["llm.py - LLM router<br/>active backend = UI override<br/>or LLM_BACKEND from .env"]
-        OV[("DATA_DIR/llm-backend.json<br/>UI override, shared by all processes")]
-        BOB["llm_bob.py<br/>Bob CLI subprocess"]
-        WX["llm_watsonx.py<br/>ibm-watsonx-ai SDK<br/>shared thread-safe client"]
-        HTTPB["HTTP client<br/>OpenAI-compatible"]
+        ROUTER["llm.py<br/>llm.chat()"]
+        ORCH["llm_orchestrate.py<br/>IAM token cached, refreshed on 401"]
     end
 
     subgraph External["External"]
-        BOBS["Bob service<br/>BOBSHELL_API_KEY"]
-        WXAI["watsonx.ai<br/>region endpoint, project ID"]
-        OAI["OpenAI-compatible endpoint"]
+        OAGENT["watsonx Orchestrate<br/>agent log_analysis_engine"]
         GHB["GitHub<br/>issues, PRs, Actions"]
         JK["Jenkins (later)"]
         REPOS[("Project repos<br/>read-only under PROJECTS_ROOT")]
@@ -105,11 +100,7 @@ flowchart TB
     SV -.-> JK
     CLS --> ROUTER
     PAT --> ROUTER
-    ROUTER --> OV
-    ROUTER --> BOB --> BOBS
-    ROUTER --> WX --> WXAI
-    ROUTER --> HTTPB --> OAI
-    FL -->|"POST /api/llm-backend"| ROUTER
+    ROUTER --> ORCH --> OAGENT
 ```
 
 ### 2.2 Layer responsibilities
@@ -120,28 +111,12 @@ flowchart TB
 | Entry points | `app.py`, `mcp_server.py` | Map `AppError` to HTTP 4xx or `{"error": ...}`; no business logic |
 | Orchestration | `core/service.py` | Single place that sequences parse, analyse, patch, rerun, publish |
 | Domain | parsers, locator, classifier, patcher, kb | Pure logic; the LLM is only reached through the router |
-| LLM router | `core/llm.py` | Every LLM call goes through `llm.chat()`; backend chosen by `llm.active_backend()` |
-| LLM backends | `llm_bob.py`, `llm_watsonx.py`, HTTP | Same contract: `{content, prompt_tokens, completion_tokens, elapsed_s}`; must be thread-safe |
-| Persistence | `store.py`, `kb.py`, `projects.py`, override file | JSON/SQLite under `DATA_DIR`; read-modify-write of runs and cases goes through `store.update` |
+| LLM entry point | `core/llm.py` | Every LLM call goes through `llm.chat()` |
+| LLM backend | `llm_orchestrate.py` | The only backend: POSTs to the Orchestrate agent; returns `{content, prompt_tokens, completion_tokens, elapsed_s}`; thread-safe |
+| Persistence | `store.py`, `kb.py`, `projects.py` | JSON/SQLite under `DATA_DIR`; read-modify-write of runs and cases goes through `store.update` |
 | Integrations | `github.py` | All GitHub calls; publishes only when `approved is True` |
 
-### 2.3 LLM backend selection
-
-```mermaid
-flowchart LR
-    ENV[".env<br/>LLM_BACKEND (default)"] --> ACT{"llm.active_backend()"}
-    OVR["UI override<br/>DATA_DIR/llm-backend.json"] --> ACT
-    ACT -->|bob_shell| BOB["Bob Shell CLI"]
-    ACT -->|watsonx| WX["watsonx.ai SDK"]
-    ACT -->|http| HT["OpenAI-compatible HTTP"]
-    UIS["Header dropdown<br/>only configured backends selectable<br/>'.env default' removes the override"] -->|"POST /api/llm-backend"| OVR
-    ACT --> CASE["Each case records<br/>llm: {backend, model}"]
-```
-
-The override wins over `.env`, applies to the web workers and the MCP server, and survives restarts.
-The UI has no authentication, so anyone who can open it can switch the backend.
-
-### 2.4 Parallel analysis
+### 2.3 Parallel analysis
 
 ```mermaid
 sequenceDiagram
@@ -314,5 +289,5 @@ flowchart TD
 - A timeout is a symptom: without a stated awaited operation, confidence is capped and the user is asked questions.
 - Nothing is published without `approved=true`; `GITHUB_DRY_RUN` allows rehearsals.
 - Repositories are read-only inputs; PRs are created through the GitHub API.
-- The LLM is swappable: Bob Shell and watsonx.ai sit behind one router, `.env` sets the default, the UI can override it, and every case records which backend and model produced it.
+- All LLM work goes to one Orchestrate agent, `log_analysis_engine`; every case records `llm: {backend: orchestrate, model: log_analysis_engine}`.
 - Failed tests are analysed in parallel; shared run files are updated under a per-object lock so no `case_id` link is lost.

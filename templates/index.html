@@ -124,7 +124,6 @@ a{color:var(--cy);text-decoration:none}
 .status-pill.warn{background:var(--wa-bg);color:var(--wa2);border:1px solid var(--wa-bd)}
 .status-pill.warn .dot{background:var(--wa2)}
 .status-pill.busy{background:var(--ind-bg);color:var(--ind2);border:1px solid var(--ind-bd)}
-.llm-sel{width:auto;max-width:210px;font-size:10.5px;font-weight:600;padding:4px 24px 4px 10px;border-radius:999px}
 .spinner{width:8px;height:8px;border:1.5px solid rgba(212,176,106,.3);border-top-color:var(--ind);border-radius:50%;animation:spin .6s linear infinite}
 @keyframes spin{to{transform:rotate(360deg)}}
 @keyframes pulseGreen{0%,100%{opacity:1;box-shadow:0 0 0 0 rgba(79,209,181,.5)}50%{opacity:.5;box-shadow:0 0 0 4px rgba(79,209,181,0)}}
@@ -157,8 +156,10 @@ a{color:var(--cy);text-decoration:none}
 
 /* ── Error bar ── */
 #err-wrap{padding:0 20px;position:sticky;top:0;z-index:90;pointer-events:none}
-#err-box{pointer-events:all;display:none;align-items:center;gap:10px;background:rgba(240,100,110,.1);border:1px solid var(--er-bd);color:var(--er2);border-radius:0 0 var(--rs) var(--rs);padding:8px 14px;font-size:12px;backdrop-filter:blur(10px)}
+#err-box{pointer-events:all;display:none;align-items:center;gap:10px;background:rgba(240,100,110,.1);border:1px solid var(--er-bd);color:var(--er2);border-radius:0 0 var(--rs) var(--rs);padding:8px 14px;font-size:12px;backdrop-filter:blur(10px);transition:all .2s ease}
 #err-box.on{display:flex}
+#err-box.ok{background:rgba(46,196,182,.12);border-color:var(--ok-bd);color:var(--ok2)}
+#err-box.ok #err-x{color:var(--ok2)}
 #err-x{margin-left:auto;background:none;border:none;color:var(--er2);cursor:pointer;font-size:14px;padding:0;line-height:1}
 
 /* ══════════════════════ DASHBOARD HOME ══════════════════════ */
@@ -217,8 +218,6 @@ a{color:var(--cy);text-decoration:none}
 .ch-ico.b svg{stroke:var(--info2)}
 .ch-ico.c svg{stroke:var(--cy)}
 .ch-ico.g svg{stroke:var(--ok2)}
-.ch-ico.o{background:var(--wa-bg);border:1px solid var(--wa-bd)}
-.ch-ico.o svg{stroke:var(--wa2)}
 .ch-r{margin-left:auto;display:flex;align-items:center;gap:7px}
 .ch-meta{font-size:10px;color:var(--tx3)}
 .case-nav{display:inline-flex;align-items:center;gap:6px}
@@ -780,7 +779,6 @@ html[data-theme="light"] .hh-orb::before{background:radial-gradient(circle,rgba(
       <svg class="ic-moon" viewBox="0 0 18 18"><path d="M15.5 10.3A6.5 6.5 0 117.7 2.5a5.2 5.2 0 007.8 7.8z"/></svg>
     </button>
     <span class="status-pill" id="p-llm"><span class="dot"></span><span id="p-llm-t">LLM</span></span>
-    <select id="llm-sel" class="llm-sel" title="LLM backend used for analysis" aria-label="LLM backend"></select>
     <span class="status-pill" id="p-gh"><span class="dot"></span><span id="p-gh-t">GitHub</span></span>
     <span class="status-pill" id="p-busy" style="display:none;background:var(--ind-bg);color:var(--ind2);border:1px solid var(--ind-bd)"><span class="spinner"></span><span id="p-busy-t">Working…</span></span>
   </div>
@@ -913,31 +911,17 @@ html[data-theme="light"] .hh-orb::before{background:radial-gradient(circle,rgba(
           </div>
         </div>
 
-        <!-- Incoming + analysed runs -->
-        <div class="home-row" style="grid-template-columns:1fr 1fr">
+        <!-- Bottom row -->
+        <div class="home-row">
           <div class="card ani">
-            <div class="ch">
-              <div class="ch-ico o"><svg viewBox="0 0 18 18"><path d="M2 11l2-7h10l2 7v4H2z"/><path d="M2 11h4l1 2h4l1-2h4"/></svg></div>
-              <h2>Incoming Logs <span class="mt" style="font-size:10px;font-weight:600" id="in-cnt"></span></h2>
-              <div class="ch-r"><button class="view-all" onclick="switchTab('analyse')">View All</button></div>
-            </div>
-            <p class="mt" style="font-size:10.5px;margin:-2px 0 6px">Logs with failures that nobody has analysed yet (uploaded or sent by GitHub Actions).</p>
-            <div id="in-list"></div>
-          </div>
-
-          <div class="card ani" style="animation-delay:.03s">
             <div class="ch">
               <div class="ch-ico v"><svg viewBox="0 0 18 18"><rect x="2" y="2" width="14" height="14" rx="2"/><path d="M5 9h8M5 6h5M5 12h7"/></svg></div>
               <h2>Recent Analyses</h2>
               <div class="ch-r"><button class="view-all" onclick="switchTab('analyse')">View All</button></div>
             </div>
-            <p class="mt" style="font-size:10.5px;margin:-2px 0 6px">Logs where at least one failed test has been analysed.</p>
             <div id="ra-list"></div>
           </div>
-        </div>
 
-        <!-- Bottom row -->
-        <div class="home-row" style="grid-template-columns:1fr 1fr">
           <div class="card ani" style="animation-delay:.05s">
             <div class="ch">
               <div class="ch-ico b"><svg viewBox="0 0 18 18"><path d="M2 4a2 2 0 012-2h3l2 2h5a2 2 0 012 2v8a2 2 0 01-2 2H4a2 2 0 01-2-2V4z"/></svg></div>
@@ -1062,7 +1046,7 @@ html[data-theme="light"] .hh-orb::before{background:radial-gradient(circle,rgba(
           </div>
           <div id="recent-b" class="coll-b hid">
             <p class="mt" style="font-size:11px;margin-bottom:10px"><b style="color:var(--tx2)">Restore</b> reloads a previous run.</p>
-            <div class="tw"><table><thead><tr><th>Log</th><th>Source</th><th>Project</th><th>Format</th><th>Failed</th><th>Analysed</th><th>Created (UTC)</th><th></th></tr></thead><tbody id="recent-rows"></tbody></table></div>
+            <div class="tw"><table><thead><tr><th>Log</th><th>Project</th><th>Format</th><th>Failed</th><th>Created (UTC)</th><th></th></tr></thead><tbody id="recent-rows"></tbody></table></div>
           </div>
         </div>
 
@@ -1074,7 +1058,7 @@ html[data-theme="light"] .hh-orb::before{background:radial-gradient(circle,rgba(
             <span class="ch-r"><span class="mt ch-meta" id="run-meta"></span></span>
           </div>
           <div class="stats-row" id="stats" style="margin-bottom:14px"></div>
-          <p class="mt" style="font-size:11px;margin-bottom:10px">Only <b style="color:var(--er2)">failed</b> tests are analysed. Select up to 5 at a time.</p>
+          <p class="mt" style="font-size:11px;margin-bottom:10px">Only <b style="color:var(--er2)">failed</b> tests are analysed.</p>
           <div class="tw">
             <table id="tests">
               <thead><tr><th style="width:36px"><input type="checkbox" id="chk-all" title="Select all failed"></th><th>Test</th><th>Status</th><th>Detail</th><th>Action</th></tr></thead>
@@ -1149,7 +1133,6 @@ html[data-theme="light"] .hh-orb::before{background:radial-gradient(circle,rgba(
           <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
             <button class="b-sec" id="btn-patch">Generate patch</button>
             <button class="b-sec" id="btn-issue">Draft GitHub issue</button>
-            <button class="b-sec hid" id="btn-issue-force" title="Not a confident product_bug: you decide this deserves an issue">Draft issue anyway</button>
             <button class="b-sec" id="btn-kb">Save to KB</button>
           </div>
           <div id="hint" class="mt" style="font-size:11px;margin-top:6px"></div>
@@ -1388,7 +1371,7 @@ html[data-theme="light"] .hh-orb::before{background:radial-gradient(circle,rgba(
 /* ══ Core ══════════════════════════════════════════════════════ */
 const $=id=>document.getElementById(id);
 const mk=(t,x,c)=>{const n=document.createElement(t);if(x!==undefined)n.textContent=x;if(c)n.className=c;return n};
-let run=null,current=null,draftKind=null,draftCase=null,flash='',samples=[],_projects=[],_kbList=[],kbQ='';
+let run=null,current=null,draftKind=null,samples=[],_projects=[],_kbList=[],kbQ='';
 
 async function api(m,u,b){
   const o={method:m,headers:{}};
@@ -1406,12 +1389,20 @@ function setBusy(msg){
     if(msg){b.dataset.w=b.disabled?'1':'';b.disabled=true}
     else if(b.dataset.w!==undefined){b.disabled=b.dataset.w==='1';delete b.dataset.w}})}
 
+let _toastTimer=null;
+function notify(msg,type='ok'){
+  if(_toastTimer)clearTimeout(_toastTimer);
+  const box=$('err-box'),t=$('err-t');
+  if(!msg){box.classList.remove('on','ok');return}
+  t.textContent=msg;box.classList.toggle('ok',type==='ok');box.classList.add('on');
+  _toastTimer=setTimeout(()=>{box.classList.remove('on','ok')},4000)}
 function showErr(e){
-  if(e){$('err-t').textContent=e.message||String(e);$('err-box').classList.add('on')}
-  else{$('err-box').classList.remove('on')}}
+  if(_toastTimer)clearTimeout(_toastTimer);
+  if(e){$('err-box').classList.remove('ok');$('err-t').textContent=e.message||String(e);$('err-box').classList.add('on')}
+  else{$('err-box').classList.remove('on','ok')}}
 function hideErr(){showErr(null)}
 async function act(lbl,fn){
-  showErr(null);flash='';setBusy(lbl);
+  showErr(null);setBusy(lbl);
   try{await fn()}catch(e){showErr(e)}
   finally{setBusy(null);if(current)renderCase(current)}}
 
@@ -1518,7 +1509,7 @@ async function refreshDashboard(){
     runs.slice(0,6).forEach(r=>{
       const ln=mk('div','','act-line '+(r.counts.failed>0?'fail':'ok'));
       ln.appendChild(mk('span',(r.created||'').slice(11,19)||'--:--','act-ts'));
-      ln.appendChild(mk('span',srcLabel(r)+' · '+r.name+' · '+(r.counts.failed>0?r.counts.failed+' failed':'all passed')));
+      ln.appendChild(mk('span',r.name+' · '+(r.counts.failed>0?r.counts.failed+' failed':'all passed')));
       feed.appendChild(ln)});
     // knowledge insights
     set('ki-total',kb.length);set('ki-ver',verified);set('ki-sug',suggested);set('ki-open',openIss);
@@ -1528,12 +1519,20 @@ async function refreshDashboard(){
     arc('ki-arc1',s1,0);arc('ki-arc2',s2,s1);arc('ki-arc3',s3,s1+s2);
     const vp=kb.length?Math.round(verified/kb.length*100):0;
     $('ki-acc-bar').style.width=vp+'%';set('ki-acc-pct',kb.length?vp+'%':'—');
-    // incoming (failures nobody has analysed yet) and recent analyses (analysed at least once)
-    const incoming=runs.filter(r=>r.counts.failed>0&&!r.analysed);
-    const analysed=runs.filter(r=>r.analysed>0);
-    $('in-cnt').textContent=incoming.length?'· '+incoming.length+' waiting':'';
-    runRows($('in-list'),incoming.slice(0,5),'Nothing waiting','Logs from GitHub Actions and uploads with unanalysed failures show up here.',false);
-    runRows($('ra-list'),analysed.slice(0,5),'No analyses yet','Open an incoming log and click Analyse on a failed test.',true);
+    // recent analyses
+    const raList=$('ra-list');raList.replaceChildren();
+    if(!runs.length){
+      const es=mk('div','','es');es.style.padding='20px';
+      es.appendChild(mk('div','No analyses yet','es-t'));es.appendChild(mk('div','Submit a log file to begin.','es-s'));raList.appendChild(es)}
+    runs.slice(0,5).forEach(r=>{
+      const row=mk('div','','ra-row');
+      const ico=mk('div','','ra-icon '+(r.counts.failed>0?'fail':'ok'));ico.appendChild(svgIcon(r.counts.failed>0?'fail':'ok'));
+      const info=mk('div','','ra-info');
+      info.appendChild(mk('div',r.name,'ra-name'));info.appendChild(mk('div',r.project?r.project+' · '+r.format:r.format,'ra-meta'));
+      const bdg=mk('span',r.counts.failed>0?r.counts.failed+' fail':'Passed','ra-bdg '+(r.counts.failed>0?'fail':'ok'));
+      const btn=mk('button','Open','ra-open');
+      btn.onclick=()=>act('Restoring…',async()=>{const full=await api('GET','/api/runs/'+r.id);current=null;hideCards();renderRun(full);switchTab('analyse')});
+      row.appendChild(ico);row.appendChild(info);row.appendChild(bdg);row.appendChild(btn);raList.appendChild(row)});
     // project overview
     const laaP=$('laa-projects');laaP.replaceChildren();
     const sel=$('sel-project');const prev=sel.value;sel.replaceChildren();
@@ -1563,26 +1562,13 @@ $('recent-toggle').onclick=()=>coll('recent',loadRecentRuns);
 function hideCards(){['case-card','patch-card','draft-card'].forEach(id=>$(id).classList.add('hid'))}
 
 /* ══ Status ════════════════════════════════════════════════════ */
-function renderBackendSelect(s){
-  const sel=$('llm-sel');sel.replaceChildren();
-  const envLabel=((s.llm_backends||[]).find(b=>b.id===s.llm_env_backend)||{}).label||s.llm_env_backend;
-  const d=mk('option','.env default ('+envLabel+')');d.value='default';sel.appendChild(d);
-  (s.llm_backends||[]).forEach(b=>{
-    const o=mk('option',b.label+(b.model?' · '+b.model:'')+(b.configured?'':' (not configured)'));
-    o.value=b.id;o.disabled=!b.configured;if(b.hint)o.title=b.hint;sel.appendChild(o)});
-  sel.value=s.llm_overridden?s.llm_backend:'default';
-  sel.onchange=async()=>{
-    try{showErr(null);await api('POST','/api/llm-backend',{backend:sel.value});await loadStatus()}
-    catch(e){showErr(e);await loadStatus()}}}
 async function loadStatus(){
   try{
     const s=await api('GET','/api/status');
     const llmOk=s.llm_configured,ghOk=s.github_token;
     const pl=$('p-llm'),pg=$('p-gh');
     pl.className='status-pill '+(llmOk?'ok':'off');pl.querySelector('.dot').className='dot';
-    $('p-llm-t').textContent=(s.llm_backend_label||s.llm_backend||'LLM')+(s.llm_model?' · '+s.llm_model:'');
-    pl.title=llmOk?'Active LLM backend'+(s.llm_overridden?' (chosen in the UI; .env says '+s.llm_env_backend+')':' (from .env)'):'The active backend is not configured';
-    renderBackendSelect(s);
+    $('p-llm-t').textContent='Orchestrate agent';
     pg.className='status-pill '+(ghOk?'ok':'warn');pg.querySelector('.dot').className='dot';
     $('p-gh-t').textContent='GitHub'+(s.github_dry_run?' (dry)':'');
     $('sf-llm').style.background=llmOk?'var(--ok2)':'var(--er2)';
@@ -1624,15 +1610,12 @@ async function loadRecentRuns(){
   const recent=list.slice(0,10);
   const c=$('recent-cnt');c.textContent=recent.length;c.classList.toggle('hid',!recent.length);
   if(!recent.length){
-    const r=mk('tr');const d=mk('td');d.colSpan=8;
+    const r=mk('tr');const d=mk('td');d.colSpan=6;
     const es=mk('div','','es');es.appendChild(mk('div','No recent runs','es-t'));es.appendChild(mk('div','Parse a log to see it here.','es-s'));
     d.appendChild(es);r.appendChild(d);tb.appendChild(r);return}
   recent.forEach(r=>{
-    const tr=mk('tr');tr.appendChild(mk('td',r.name));
-    const std=mk('td');std.appendChild(srcBadge(r));tr.appendChild(std);
-    tr.appendChild(mk('td',r.project||'—','mt'));tr.appendChild(mk('td',r.format,'mt'));
+    const tr=mk('tr');tr.appendChild(mk('td',r.name));tr.appendChild(mk('td',r.project||'—','mt'));tr.appendChild(mk('td',r.format,'mt'));
     const ftd=mk('td');ftd.appendChild(mk('span',String(r.counts.failed),r.counts.failed>0?'bdg b-fail':'mt'));tr.appendChild(ftd);
-    tr.appendChild(mk('td',r.counts.failed>0?r.analysed+'/'+r.counts.failed:'—','mt'));
     tr.appendChild(mk('td',r.created.replace('T',' ').replace('+00:00',''),'mt'));
     const td=mk('td');const btn=mk('button','Restore','b-sec btn-xs');
     btn.onclick=()=>act('Restoring…',async()=>{const full=await api('GET','/api/runs/'+r.id);current=null;hideCards();renderRun(full)});
@@ -1658,14 +1641,6 @@ async function loadProjects(){
       const tags=mk('div','','pc-tags');
       if(p.path)tags.appendChild(mk('span',p.path,'pc-tag'));if(p.log_format)tags.appendChild(mk('span',p.log_format,'pc-tag'));if(p.github_repo)tags.appendChild(mk('span',p.github_repo,'pc-tag'));
       c.appendChild(tags);const act2=mk('div');act2.style.marginTop='auto';
-      if(p.refreshable){
-        const ref=mk('button','Refresh','b-sec btn-xs');ref.title='git pull the latest changes';
-        ref.onclick=async()=>{
-          ref.disabled=true;ref.textContent='Pulling…';
-          try{const r=await api('POST','/api/projects/'+encodeURIComponent(p.name)+'/refresh');alert(p.name+': '+(r.output||'up to date'))}
-          catch(e){alert(e.message||String(e))}
-          finally{await loadProjects()}};
-        act2.appendChild(ref);act2.appendChild(document.createTextNode(' '))}
       const del=mk('button','Remove','b-er btn-xs');
       del.onclick=()=>act('',async()=>{await api('DELETE','/api/projects/'+encodeURIComponent(p.name));await loadProjects()});
       act2.appendChild(del);c.appendChild(act2);grid.appendChild(c)});con.appendChild(grid)}
@@ -1709,14 +1684,11 @@ async function loadKb(){
   tbl.appendChild(tb);wrap.appendChild(tbl);con.appendChild(wrap)}
 
 /* ══ Run results ════════════════════════════════════════════════ */
-const MAX_SELECT=5;
 function updateSel(){
-  const boxes=[...document.querySelectorAll('#tests-body input.chkt')];
-  const checked=boxes.filter(c=>c.checked).length;
-  boxes.forEach(c=>{c.disabled=!c.checked&&checked>=MAX_SELECT;c.title=c.disabled?'Maximum '+MAX_SELECT+' tests at a time':''});
+  const checked=document.querySelectorAll('#tests-body input.chkt:checked').length;
   $('sel-count').textContent=checked;$('batch-row').classList.toggle('hid',checked===0);
-  const cap=Math.min(boxes.length,MAX_SELECT);
-  $('chk-all').indeterminate=checked>0&&checked<cap;$('chk-all').checked=cap>0&&checked===cap}
+  const total=document.querySelectorAll('#tests-body input.chkt').length;
+  $('chk-all').indeterminate=checked>0&&checked<total;$('chk-all').checked=total>0&&checked===total}
 
 function makeSpark(n){
   const d=mk('div','','spark');
@@ -1756,15 +1728,13 @@ function renderRun(r){
     tr.appendChild(atd);tb.appendChild(tr)});
   if(r.tests.length>300){const tr=mk('tr');const td=mk('td','…and '+(r.tests.length-300)+' more','mt');td.colSpan=5;tr.appendChild(td);tb.appendChild(tr)}
   updateSel()}
-$('chk-all').onchange=()=>{
-  const on=$('chk-all').checked;
-  [...document.querySelectorAll('#tests-body input.chkt')].forEach((c,i)=>{c.checked=on&&i<MAX_SELECT});updateSel()};
+$('chk-all').onchange=()=>{document.querySelectorAll('#tests-body input.chkt').forEach(c=>c.checked=$('chk-all').checked);updateSel()};
 
 /* ══ Batch ══════════════════════════════════════════════════════ */
 let bStop=false;
 $('btn-stop-batch').onclick=()=>{bStop=true};
 $('btn-analyse-sel').onclick=async()=>{
-  const boxes=[...document.querySelectorAll('#tests-body input.chkt:checked')].slice(0,MAX_SELECT);if(!boxes.length)return;
+  const boxes=[...document.querySelectorAll('#tests-body input.chkt:checked')];if(!boxes.length)return;
   const ids=boxes.map(c=>c.dataset.tid),tot=ids.length,bs=5;let done=0;bStop=false;
   $('btn-stop-batch').style.display='inline-flex';$('bpbar').classList.remove('hid');$('btn-analyse-sel').disabled=true;showErr(null);
   for(let i=0;i<tot&&!bStop;i+=bs){
@@ -1825,8 +1795,7 @@ function renderCase(c){
   $('cap-banner').classList.toggle('hid',!c.analysis_capped||c.analysis_exhausted||!k.needs_info);
   if(c.analysis_capped&&!c.analysis_exhausted&&k.needs_info){$('cap-t').textContent='Analysis cap reached';$('cap-msg').textContent='Maximum rounds used. Continue for 1 extra round or draft a GitHub issue.'}
   $('ex-banner').classList.toggle('hid',!c.analysis_exhausted);
-  const patch=c.patch,rr=c.rerun;$('patch-card').classList.toggle('hid',!patch&&!rr);
-  const pre=$('patch');pre.replaceChildren();$('patch-src').textContent='';
+  const patch=c.patch;$('patch-card').classList.toggle('hid',!patch);
   if(patch){
     $('patch-src').textContent=patch.from_kb?'replayed from a verified KB fix (no LLM call)':'';
     (patch.diff||'').split('\n').forEach(ln=>{const sp=mk('span',ln+'\n');if(ln.startsWith('+')&&!ln.startsWith('+++'))sp.className='add';else if(ln.startsWith('-')&&!ln.startsWith('---'))sp.className='del';else if(ln.startsWith('@@'))sp.className='hdr';pre.appendChild(sp)})}
@@ -1855,24 +1824,16 @@ function renderCase(c){
   /* drafts are shown only after an explicit draft/review action; hide them once the draft is gone or the case changed */
   if(draftKind&&(draftCase!==c.id||!c[draftKind+'_draft'])){draftKind=null;$('draft-card').classList.add('hid')}
   $('hint').textContent='';
-  if(caps){const msgs=[];
-    if(!caps.can_patch)msgs.push(caps.mode==='generic'?'No project repository found: patch generation is unavailable.':'A patch needs a confident diagnosis and a target file in the repository.');
-    if(!caps.can_issue)msgs.push('Issues are drafted for a confident product_bug, or after a fix failed its rerun.');
-    if(!caps.github_configured)msgs.push('GitHub is not configured for this project.');
-    $('hint').textContent=(flash?flash+'  ·  ':'')+msgs.join('  ·  ');
-    $('btn-patch').disabled=!caps.can_patch;$('btn-issue').disabled=!caps.can_issue;
-    $('btn-issue-force').classList.toggle('hid',!!caps.can_issue)}
-  $('btn-kb').disabled=!!k.needs_info}
-
-function showDraft(kind,d){
-  draftKind=kind;draftCase=current.id;$('draft-card').classList.remove('hid');
-  $('draft-title-h').textContent=(kind==='issue'?'Review GitHub issue':'Review pull request')+' (nothing is created until you approve)';
-  $('draft-title').value=d.title||'';$('draft-body').value=d.body||'';
-  const dups=$('dups');dups.replaceChildren();
-  if(kind==='issue'&&d.duplicates&&d.duplicates.length){
-    dups.appendChild(mk('b','Possible duplicates: '));
-    d.duplicates.forEach(x=>{const a=mk('a','#'+x.number+' '+x.title+' ('+x.state+')');a.href=x.url;a.target='_blank';a.rel='noopener';dups.append(a,document.createTextNode('  '))})}
-  $('published').replaceChildren()}
+  if(caps){
+    const msgs=[];
+    if(!caps.can_patch)msgs.push('No patch — no project or source file located.');
+    if(!caps.github_configured)msgs.push('GitHub not configured.');
+    $('hint').textContent=msgs.join('  ·  ');
+    $('btn-patch').disabled=!caps.can_patch;
+    $('btn-issue').disabled=!caps.can_issue;
+    $('btn-pr').disabled=!(patch&&caps.github_configured);
+  }
+}
 
 /* ══ Submit log ════════════════════════════════════════════════ */
 $('sample').onchange=()=>{const s=samples.find(x=>x.name===$('sample').value);if(s){$('log').value=s.text;$('file').value=''}};
@@ -1883,25 +1844,51 @@ $('btn-submit').onclick=()=>act('Parsing…',async()=>{
   current=null;hideCards();renderRun(r)});
 
 /* ══ Actions ═══════════════════════════════════════════════════ */
-async function submitAnswers(force){
-  const answers=[...$('ask-fields').querySelectorAll('textarea')].filter(t=>t.value.trim());
-  if(!answers.length)throw new Error('Enter an answer for at least one question.');
-  const id=current.id;let data=current;
-  for(const t of answers){
-    const body={answer:t.value,question:t.dataset.question};if(force)body.force_continue=true;
-    data=await api('POST','/api/case/'+id+'/info',body)}
-  current=data}
-$('btn-info').onclick=()=>act('Re-analysing…',()=>submitAnswers(false));
-$('btn-continue').onclick=()=>act('Re-analysing…',()=>submitAnswers(true));
-$('btn-review-issue').onclick=()=>{if(current&&current.issue_draft)showDraft('issue',current.issue_draft)};
-const doPatch=()=>act('Generating patch…',async()=>{current=await api('POST','/api/case/'+current.id+'/patch',{notes:$('patch-notes').value})});
-$('btn-patch').onclick=doPatch;$('btn-patch2').onclick=doPatch;
-const draftIssue=force=>act('Drafting issue…',async()=>{current=await api('POST','/api/case/'+current.id+'/draft/issue',force===true?{force:true}:{});showDraft('issue',current.issue_draft)});
-$('btn-issue').onclick=()=>draftIssue();$('btn-issue-cap').onclick=()=>draftIssue();
-$('btn-issue-force').onclick=()=>draftIssue(true);
-$('btn-pr').onclick=()=>act('Drafting PR…',async()=>{current=await api('POST','/api/case/'+current.id+'/draft/pr',{});showDraft('pr',current.pr_draft)});
-$('btn-kb').onclick=()=>act('Saving to KB…',async()=>{await api('POST','/api/case/'+current.id+'/kb');flash='Saved to the knowledge base.'});
-$('btn-save').onclick=()=>act('Saving…',async()=>{current=await api('PUT','/api/case/'+current.id+'/draft/'+draftKind,{title:$('draft-title').value,body:$('draft-body').value})});
+$('btn-info').onclick=()=>act('Re-analysing…',async()=>{
+  const fields=[...$('ask-fields').querySelectorAll('textarea')];
+  const answers=fields.map(ta=>({question:ta.dataset.question,answer:ta.value}));
+  if(!answers.length||!answers[0].answer)throw new Error('Please answer at least one question.');
+  current=await api('POST','/api/case/'+current.id+'/info',{answer:answers[0].answer,question:answers[0].question})});
+$('btn-continue').onclick=()=>act('Re-analysing…',async()=>{current=await api('POST','/api/case/'+current.id+'/info',{answer:'',question:'',force_continue:true})});
+$('btn-review-issue').onclick=()=>{const el=$('draft-card');if(el){el.classList.remove('hid');el.scrollIntoView({behavior:'smooth'})}};
+$('btn-patch').onclick=()=>act('Generating patch…',async()=>{
+  current=await api('POST','/api/case/'+current.id+'/patch',{});
+  notify('Patch generated successfully.','ok');
+  $('patch-card').scrollIntoView({behavior:'smooth'});
+});
+$('btn-patch2').onclick=()=>act('Regenerating…',async()=>{
+  current=await api('POST','/api/case/'+current.id+'/patch',{notes:$('patch-notes').value});
+  notify('Patch regenerated.','ok');
+  $('patch-card').scrollIntoView({behavior:'smooth'});
+});
+$('btn-issue').onclick=()=>act('Drafting issue…',async()=>{
+  current=await api('POST','/api/case/'+current.id+'/draft/issue',{});
+  notify('GitHub issue draft created.','ok');
+  $('draft-card').scrollIntoView({behavior:'smooth'});
+});
+$('btn-issue-cap').onclick=()=>act('Drafting issue…',async()=>{
+  current=await api('POST','/api/case/'+current.id+'/draft/issue',{});
+  notify('GitHub issue draft created.','ok');
+  $('draft-card').scrollIntoView({behavior:'smooth'});
+});
+$('btn-pr').onclick=()=>act('Drafting PR…',async()=>{
+  current=await api('POST','/api/case/'+current.id+'/draft/pr',{});
+  notify('Pull request draft created.','ok');
+  $('draft-card').scrollIntoView({behavior:'smooth'});
+});
+$('btn-kb').onclick=()=>act('Saving to KB…',async()=>{
+  const res=await api('POST','/api/case/'+current.id+'/kb',{});
+  notify('Saved to knowledge base! Similar failures will reuse this fix.','ok');
+  const b=$('btn-kb');
+  b.textContent='✓ Saved to KB';
+  b.style.borderColor='var(--ok-bd)';
+  b.style.color='var(--ok2)';
+  setTimeout(()=>{b.textContent='Save to KB';b.style.borderColor='';b.style.color=''},3000);
+});
+$('btn-save').onclick=()=>act('Saving…',async()=>{
+  current=await api('PUT','/api/case/'+current.id+'/draft/'+draftKind,{title:$('draft-title').value,body:$('draft-body').value});
+  notify('Draft changes saved.','ok');
+});
 $('btn-publish').onclick=()=>act('Publishing…',async()=>{
   const kind=draftKind;
   if(!confirm('Create this '+(kind==='pr'?'pull request':'issue')+' on GitHub now?'))return;
@@ -1922,7 +1909,9 @@ $('btn-ci').onclick=()=>act('Starting CI run…',async()=>{
   current=await api('POST','/api/case/'+current.id+'/ci-rerun',{approved:true})});
 $('btn-rerun').onclick=()=>act('Submitting rerun…',async()=>{
   const f=$('rerun-file').files[0];if(!f)throw new Error('Choose a rerun log file.');
-  const fd=new FormData();fd.append('file',f);current=await api('POST','/api/case/'+current.id+'/rerun',fd)});
+  const fd=new FormData();fd.append('file',f);current=await api('POST','/api/case/'+current.id+'/rerun',fd);
+  const rs=$('rerun-status');rs.replaceChildren();const passed=current.rerun&&current.rerun.status==='passed';
+  const box=mk('div','','ib '+(passed?'ok':'er'));box.appendChild(mk('div',passed?'Rerun passed — fix verified!':'Rerun failed — patch may need revision.','ib-t'));rs.appendChild(box)});
 
 /* ══ Boot ═══════════════════════════════════════════════════════ */
 loadStatus().then(()=>{loadProjects();refreshDashboard()});

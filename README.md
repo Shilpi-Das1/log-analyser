@@ -155,6 +155,7 @@ python app.py
 
 ```powershell
 python mcp_server.py streamable-http   # listens on http://localhost:8001/mcp
+#To run mcp with ngrok create ngrok account Install ngrok winget install ngrok -s msstore Add token ngrok config add-authtoken <token>
 # or:
 python mcp_server.py                   # stdio mode (for local MCP clients)
 ```

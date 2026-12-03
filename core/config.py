@@ -95,6 +95,15 @@ CI_TIMEOUT_S = int(_get("CI_TIMEOUT_S", default="1800"))
 MAX_INFO_ROUNDS = int(_get("MAX_INFO_ROUNDS", default="3"))
 # Absolute max provide_info rounds (hard cap); auto-drafts an issue and cannot be overridden.
 MAX_INFO_ROUNDS_HARD = int(_get("MAX_INFO_ROUNDS_HARD", default="5"))
+# When true, start_ci_rerun and create_pr refuse until review_patch approved the current patch.
+REQUIRE_PATCH_REVIEW = _bool("REQUIRE_PATCH_REVIEW", False)
+# generate_patch reviews every new patch itself. true = rules + a second LLM opinion (one extra LLM call per patch);
+# false = rules only. The review_patch tool always runs the full review.
+PATCH_REVIEW_LLM = _bool("PATCH_REVIEW_LLM", True)
+# review_patch rejects a diff that changes more lines than this.
+MAX_REVIEW_CHANGED_LINES = int(_get("MAX_REVIEW_CHANGED_LINES", default="60"))
+# Bearer token required by the MCP streamable-http endpoint (empty = no auth; only for local use).
+MCP_AUTH_TOKEN = _get("MCP_AUTH_TOKEN")
 
 DATA_DIR = Path(_get("DATA_DIR", default=str(BASE_DIR / "data")))
 SAMPLES_DIR = BASE_DIR / "samples"

@@ -4,13 +4,14 @@ Flow: submit_log (parse, no LLM) -> analyse_failure (KB first, LLM only on a mis
 generate_patch -> [rerun log: uploaded, or produced by a GitHub Actions run on a fix branch] ->
 draft/create PR or issue (human approval required).
 """
+import hashlib
 import os
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 
-from core import config, extract, github, kb, llm, locator, parsers, patcher, projects, store
+from core import config, extract, github, kb, llm, locator, parsers, patcher, projects, reviewer, store
 from core.classifier import classify
-from core.errors import AppError, GitHubError
+from core.errors import AppError, GitHubError, LLMError, PatchError
 
 MAX_ATTEMPTS = 2
 MAX_CI_STARTS = 3          # CI runs dispatched per case, including abandoned ones
@@ -149,6 +150,7 @@ def capabilities(case: dict) -> dict:
         "can_ci_rerun": bool(case.get("patch") and proj.get("ci_workflow") and github.configured(repo)
                              and rerun.get("status") not in ("running", "passed")
                              and case.get("ci_starts", 0) < MAX_CI_STARTS),
+        "review_required": config.REQUIRE_PATCH_REVIEW,
         "github_configured": github.configured(repo),
         "github_repo": repo,
     }
@@ -220,6 +222,8 @@ def _replay_from_kb(case: dict, root, entry: dict) -> bool:
         case["patch"] = patcher.replay(root, entry["patch_file"], entry["patch_blocks"])
     except AppError:
         return False                       # code changed since the fix was recorded
+    case["patch_error"] = None
+    case["review"] = _build_review(case, case["patch"], auto=True)   # kb: approved, no LLM call
     case["classification"] = {
         "category": entry["category"] or "test_bug", "confidence": 1.0, "needs_info": False,
         "summary": entry["problem"], "root_cause": entry["problem"], "evidence": [],
@@ -353,6 +357,7 @@ def provide_info(case_id: str, answer: str, question: str = "",
     known = {(s["file"], s["focus_line"]) for s in case["sources"]}
     case["sources"] += [s for s in extra if (s["file"], s["focus_line"]) not in known]
     case["patch"] = case["issue_draft"] = case["pr_draft"] = None
+    case["review"] = case["patch_error"] = None
     case["source"] = "llm"
     _classify(case)
     store.save("cases", case)
@@ -374,12 +379,99 @@ def generate_patch(case_id: str, notes: str = "") -> dict:
     root = _root(case)
     # Normalise target_file: LLM may return a short package path or bare filename
     target = _resolve_target_file(root, case["classification"]["target_file"])
-    case["patch"] = patcher.generate(root, target, case["classification"], notes)
+    try:
+        patch = patcher.generate(root, target, case["classification"], notes)
+    except PatchError as exc:              # keep the reason on the case so the UI can show why there is no patch
+        failure = {"reason": str(exc), "at": store.now()}
+        store.update("cases", case_id, lambda fresh: fresh.update(patch_error=failure))
+        raise
+    case["patch"] = patch
+    case["patch_error"] = None
+    case["review"] = _build_review(case, patch, auto=True)     # every new patch is reviewed, no button needed
     case["pr_draft"] = None
     attempts = (case.get("rerun") or {}).get("attempts", 0)
     case["rerun"] = {"status": "pending", "attempts": attempts} if attempts else None
     store.save("cases", case)
     return _public(case)
+
+
+def _patch_hash(patch: dict) -> str:
+    return hashlib.sha256(patch["diff"].encode("utf-8")).hexdigest()[:16]
+
+
+def _build_review(case: dict, patch: dict, auto: bool) -> dict:
+    """Review `patch`: rules first, then (if enabled) a second LLM opinion.
+
+    `auto` is generate_patch's own review: the LLM opinion follows PATCH_REVIEW_LLM and an LLM failure
+    becomes verdict "unavailable" instead of failing patch generation. The review_patch tool is not
+    auto: it always asks the LLM and lets an LLMError through.
+    Verdicts: approve | reject | unavailable. Every one carries plain-language reasons for the UI.
+    """
+    if patch.get("from_kb"):
+        review = {"verdict": "approve", "reasons": ["Replayed from a verified knowledge-base fix."],
+                  "checks": [], "warnings": patch.get("warnings", []), "checked_by": "kb", "tokens": 0}
+    else:
+        blocking, warnings = reviewer.check(_root(case), patch, case["classification"])
+        if blocking:
+            review = {"verdict": "reject", "reasons": blocking, "checks": [], "warnings": warnings,
+                      "checked_by": "rules", "tokens": 0}
+        else:
+            checks = reviewer.passed_checks(patch)
+            if not auto or config.PATCH_REVIEW_LLM:
+                try:
+                    review = reviewer.llm_review(case["classification"], patch, warnings)
+                except LLMError as exc:
+                    if not auto:
+                        raise
+                    review = {"verdict": "unavailable", "warnings": warnings, "checked_by": "rules", "tokens": 0,
+                              "reasons": [f"The rule checks passed, but the LLM reviewer could not run: {exc}"]}
+            else:
+                review = {"verdict": "approve", "warnings": warnings, "checked_by": "rules", "tokens": 0,
+                          "reasons": ["All rule checks passed. The LLM opinion is switched off (PATCH_REVIEW_LLM=false)."]}
+            review["checks"] = checks
+    review.update(at=store.now(), patch_hash=_patch_hash(patch))
+    return review
+
+
+def review_patch(case_id: str) -> dict:
+    """Independent review of the case's current patch: rules first, then a second LLM opinion.
+
+    generate_patch already reviews every new patch; this re-runs the full review (for example after
+    an "unavailable" verdict). The verdict is stored on the case together with a hash of the diff, so it
+    only counts for this exact patch. With REQUIRE_PATCH_REVIEW, start_ci_rerun and create_pr refuse
+    without an approval. A fix replayed from the verified knowledge base is approved without a review.
+    """
+    case = store.load("cases", case_id)
+    patch = case.get("patch")
+    if not patch:
+        raise AppError("Generate a patch before reviewing it.")
+    if _root(case) is None:
+        raise AppError("A patch review needs the project repository.")
+    review = _build_review(case, patch, auto=False)
+
+    def _store(fresh: dict) -> None:
+        if fresh.get("patch") and _patch_hash(fresh["patch"]) == review["patch_hash"]:
+            fresh["review"] = review
+        else:
+            raise AppError("The patch changed while it was being reviewed; review it again.")
+
+    return _public(store.update("cases", case_id, _store))
+
+
+def _require_review(case: dict, action: str) -> None:
+    """Gate for actions that run or publish a patch (only when REQUIRE_PATCH_REVIEW is on)."""
+    patch = case.get("patch") or {}
+    if not config.REQUIRE_PATCH_REVIEW or patch.get("from_kb"):
+        return
+    review = case.get("review") or {}
+    if review.get("patch_hash") != _patch_hash(patch):
+        raise AppError(f"Review the patch (review_patch) before {action}.")
+    if review.get("verdict") == "unavailable":
+        raise AppError(f"The patch review could not complete; call review_patch again before {action}. "
+                       f"{'; '.join(review.get('reasons', []))}")
+    if review.get("verdict") != "approve":
+        raise AppError(f"The patch review rejected this patch; regenerate it before {action}. "
+                       f"Reasons: {'; '.join(review.get('reasons', []))}")
 
 
 # ── rerun (uploaded log, or a GitHub Actions run that feeds the same function) ──
@@ -421,7 +513,7 @@ def submit_rerun(case_id: str, log_text: str) -> dict:
         case["rerun"] = {"status": "failed", "attempts": attempts, "exhausted": exhausted}
         case["info"].append({"question": "Rerun with the proposed patch failed",
                              "text": match["log"][:config.MAX_INFO_CHARS], "at": store.now()})
-        case["patch"] = None
+        case["patch"] = case["review"] = case["patch_error"] = None
         if exhausted:
             # All patch attempts spent — skip further LLM re-analysis and go straight to issue.
             case["source"] = "llm"
@@ -450,6 +542,7 @@ def start_ci_rerun(case_id: str, approved: bool) -> dict:
     case = store.load("cases", case_id)
     if not case.get("patch"):
         raise AppError("Generate a patch before running it in CI.")
+    _require_review(case, "running it in CI")
     caps = capabilities(case)
     if not caps["can_ci_rerun"]:
         raise AppError("A CI rerun is not available: it needs a patch, a project ci_workflow, a configured "
@@ -633,6 +726,7 @@ def create_pr(case_id: str, approved: bool) -> dict:
     draft, patch = case.get("pr_draft"), case.get("patch")
     if not draft or not patch:
         raise AppError("Generate a patch and draft the pull request first.")
+    _require_review(case, "opening a pull request")
     repo = projects.github_repo_of(_project_or_empty(case))
     branch = (case.get("ci") or {}).get("branch")
     if branch and (case.get("rerun") or {}).get("status") == "passed":

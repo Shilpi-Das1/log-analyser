@@ -3,12 +3,13 @@
 Transports: stdio (default, for local agents) or streamable-http (Docker / remote).
 Publishing tools require `approved=true`; agents must show the draft to a human first.
 """
+import hmac
 import os
 import sys
 
 from mcp.server.mcpserver import MCPServer
 
-from core import service
+from core import config, service
 from core.errors import AppError
 
 mcp = MCPServer(
@@ -17,7 +18,8 @@ mcp = MCPServer(
         "Triage failed tests from CI logs. Workflow: list_projects -> submit_log (parses passed/failed/"
         "skipped; no LLM) -> analyse_all_failures (or analyse_failure for a single test; known problems "
         "are answered from the knowledge base without an LLM) -> if needs_info, call provide_info -> "
-        "generate_patch for code fixes, then submit_rerun with the rerun log (or, for a project with a "
+        "generate_patch for code fixes -> review_patch (independent review; a rejected patch must be "
+        "regenerated) -> submit_rerun with the rerun log (or, for a project with a "
         "ci_workflow and after human approval, start_ci_rerun then check_ci_rerun) -> draft_pull_request when "
         "the rerun passed, draft_issue otherwise. SHOW every draft to the user and call create_issue / "
         "create_pull_request with approved=true only after explicit approval."
@@ -104,6 +106,15 @@ def generate_patch(case_id: str, notes: str = "") -> dict:
 
 
 @mcp.tool()
+def review_patch(case_id: str) -> dict:
+    """Independently review the case's current patch (read-only; changes nothing in the repo).
+    Rule checks first (skipped test, removed assertion, oversized diff, bare timeout bump), then a second
+    LLM opinion on whether the change fixes the diagnosed cause. Returns the case with review =
+    {verdict: approve|reject, reasons, warnings}. On reject, call generate_patch again with notes."""
+    return _run(service.review_patch, case_id)
+
+
+@mcp.tool()
 def submit_rerun(case_id: str, log_text: str) -> dict:
     """Submit the log of a rerun with the patch applied. Passed -> verified in the knowledge base;
     failed -> automatic re-analysis with the new log."""
@@ -155,13 +166,48 @@ def kb_search(project: str = "") -> list:
     return _run(service.kb_list, project)
 
 
+class BearerAuth:
+    """ASGI middleware: every HTTP request needs `Authorization: Bearer <MCP_AUTH_TOKEN>`."""
+
+    def __init__(self, app, token: str):
+        self.app, self.token = app, token.encode("utf-8")
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "http":
+            headers = dict(scope["headers"])
+            supplied = headers.get(b"authorization", b"")
+            scheme, _, value = supplied.partition(b" ")
+            if scheme.lower() != b"bearer" or not hmac.compare_digest(value.strip(), self.token):
+                body = b'{"error": "unauthorized"}'
+                await send({"type": "http.response.start", "status": 401,
+                            "headers": [(b"content-type", b"application/json"),
+                                        (b"www-authenticate", b"Bearer"),
+                                        (b"content-length", str(len(body)).encode())]})
+                await send({"type": "http.response.body", "body": body})
+                return
+        await self.app(scope, receive, send)
+
+
+def http_app(host: str):
+    """The streamable-http ASGI app behind bearer auth. Refuses to build without MCP_AUTH_TOKEN
+    (set MCP_ALLOW_NO_AUTH=true only for a local rehearsal)."""
+    app = mcp.streamable_http_app(host=host)
+    if config.MCP_AUTH_TOKEN:
+        return BearerAuth(app, config.MCP_AUTH_TOKEN)
+    if os.environ.get("MCP_ALLOW_NO_AUTH", "").lower() == "true":
+        return app
+    raise SystemExit("MCP_AUTH_TOKEN is not set: refusing to expose the MCP tools over HTTP without "
+                     "authentication. Set it in .env (or MCP_ALLOW_NO_AUTH=true for a local rehearsal).")
+
+
 def main() -> None:
     transport = sys.argv[1] if len(sys.argv) > 1 else os.environ.get("MCP_TRANSPORT", "stdio")
     if transport == "stdio":
         mcp.run("stdio")
     else:
-        mcp.run("streamable-http", host=os.environ.get("MCP_HOST", "0.0.0.0"),
-                port=int(os.environ.get("MCP_PORT", "8001")))
+        import uvicorn
+        host = os.environ.get("MCP_HOST", "0.0.0.0")
+        uvicorn.run(http_app(host), host=host, port=int(os.environ.get("MCP_PORT", "8001")))
 
 
 if __name__ == "__main__":

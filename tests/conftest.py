@@ -26,6 +26,8 @@ def isolated(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "DATA_DIR", tmp_path / "data")
     monkeypatch.setattr(config, "UPLOADS_DIR", tmp_path / "data" / "uploads")
     monkeypatch.setattr(config, "GITHUB_DRY_RUN", True)
+    monkeypatch.setattr(config, "REQUIRE_PATCH_REVIEW", False)     # a developer's .env must not change test behaviour
+    monkeypatch.setattr(config, "PATCH_REVIEW_LLM", False)         # the patch review is rules-only unless a test opts in
     monkeypatch.setattr(config, "GITHUB_REPO", "")
     monkeypatch.setattr(config, "GITHUB_TOKEN", "")
     locator.clear_index()

@@ -70,6 +70,16 @@ Tests need no network, LLM or GitHub: `tests/conftest.py` isolates `DATA_DIR`/`P
 ## Safety rules (do not weaken)
 
 - Publish only when `approved is True` (strict boolean). Drafts never publish.
+- Patch review: `generate_patch` (and a KB replay) reviews every new patch itself via `service._build_review` and stores
+  `case["review"]` = `{verdict: approve|reject|unavailable, reasons, checks, warnings, checked_by, patch_hash}`, bound to a hash
+  of the diff. `PATCH_REVIEW_LLM` toggles the second LLM opinion for that automatic review; an LLM failure there becomes
+  `unavailable` and never blocks the patch. The `review_patch` tool re-runs the full review. A refused patch (`PatchError`)
+  stores `case["patch_error"] = {reason, at}`; the UI shows both on the patch card (`renderReview`). `provide_info` and a failed
+  rerun clear `review` and `patch_error`. With `REQUIRE_PATCH_REVIEW=true`, `start_ci_rerun` and `create_pr` refuse without an
+  `approve` for the current patch (KB replays are exempt). The review is stored with `store.update`, never load + save. The
+  reviewer only reads; it never edits the repo. Tests run with `PATCH_REVIEW_LLM=false` (conftest) so fake replies line up.
+- The MCP HTTP endpoint must stay behind `BearerAuth`; do not add a code path that serves it without `MCP_AUTH_TOKEN` except
+  the explicit `MCP_ALLOW_NO_AUTH=true`.
 - `GITHUB_DRY_RUN=true` returns placeholder URLs and never calls write APIs.
 - Project repos must resolve inside `PROJECTS_ROOT`; patch targets must resolve inside the project root.
 - Only `failed` tests are analysed (skipped/passed raise `AppError`). Parse errors count as failed.

@@ -1162,7 +1162,8 @@ html[data-theme="light"] .hh-orb::before{background:radial-gradient(circle,rgba(
             <h2>Proposed patch</h2>
             <span class="ch-r mt ch-meta" id="patch-src"></span>
           </div>
-          <div class="diff-wrap">
+          <div id="patch-review"></div>
+          <div class="diff-wrap" id="diff-wrap">
             <div class="diff-h"><span>Unified diff</span></div>
             <pre id="patch"></pre>
           </div>
@@ -1825,8 +1826,9 @@ function renderCase(c){
   $('cap-banner').classList.toggle('hid',!c.analysis_capped||c.analysis_exhausted||!k.needs_info);
   if(c.analysis_capped&&!c.analysis_exhausted&&k.needs_info){$('cap-t').textContent='Analysis cap reached';$('cap-msg').textContent='Maximum rounds used. Continue for 1 extra round or draft a GitHub issue.'}
   $('ex-banner').classList.toggle('hid',!c.analysis_exhausted);
-  const patch=c.patch,rr=c.rerun;$('patch-card').classList.toggle('hid',!patch&&!rr);
+  const patch=c.patch,rr=c.rerun;$('patch-card').classList.toggle('hid',!patch&&!rr&&!c.patch_error);
   const pre=$('patch');pre.replaceChildren();$('patch-src').textContent='';
+  $('diff-wrap').classList.toggle('hid',!patch);renderReview(c);
   if(patch){
     $('patch-src').textContent=patch.from_kb?'replayed from a verified KB fix (no LLM call)':'';
     (patch.diff||'').split('\n').forEach(ln=>{const sp=mk('span',ln+'\n');if(ln.startsWith('+')&&!ln.startsWith('+++'))sp.className='add';else if(ln.startsWith('-')&&!ln.startsWith('---'))sp.className='del';else if(ln.startsWith('@@'))sp.className='hdr';pre.appendChild(sp)})}
@@ -1850,6 +1852,9 @@ function renderCase(c){
     box.appendChild(mk('div',ok?(warned?'Rerun passed, but the patch changes an assertion, so it was saved as a suggestion, not a verified fix. Review it before drafting the pull request.':'Rerun passed — fix verified and saved to the knowledge base. You can draft the pull request.'):'Rerun failed (attempt '+rr.attempts+'). The new log was analysed; see the updated diagnosis above.'+(rr.exhausted?' Attempts exhausted: draft an issue.':''),'ib-t'));addRunLink(box);rs.appendChild(box)}
   const running=!!(rr&&rr.status==='running');
   $('btn-ci').classList.toggle('hid',!(caps&&caps.can_ci_rerun));
+  /* the server refuses an unreviewed or rejected patch only when REQUIRE_PATCH_REVIEW is on; mirror that here */
+  const needOk=!!(caps&&caps.review_required&&!(c.review&&c.review.verdict==='approve'));
+  $('btn-ci').disabled=needOk;$('btn-ci').title=needOk?'The patch review has not approved this patch.':'';
   $('btn-rerun').disabled=running;
   $('btn-pr').disabled=!patch;
   /* drafts are shown only after an explicit draft/review action; hide them once the draft is gone or the case changed */
@@ -1863,6 +1868,26 @@ function renderCase(c){
     $('btn-patch').disabled=!caps.can_patch;$('btn-issue').disabled=!caps.can_issue;
     $('btn-issue-force').classList.toggle('hid',!!caps.can_issue)}
   $('btn-kb').disabled=!!k.needs_info}
+
+/* Patch review: why the patch was approved or rejected, or why no patch was generated. textContent only. */
+const REVIEW_BY={rules:'rule checks','rules+llm':'rule checks and a second LLM opinion',kb:'a verified knowledge-base fix'};
+function renderReview(c){
+  const host=$('patch-review');host.replaceChildren();
+  const list=(title,items)=>{const d=mk('div');d.style.marginTop='6px';d.appendChild(mk('div',title,'ib-t'));
+    items.forEach(t=>{const l=mk('div','• '+t);l.style.fontSize='12px';d.appendChild(l)});return d};
+  const err=c.patch_error,rv=c.review;
+  if(err&&err.reason){
+    const box=mk('div','','ib er');box.appendChild(mk('div','No new patch was generated','ib-t'));
+    box.appendChild(list('Why it was refused',[err.reason]));host.appendChild(box)}
+  if(rv&&c.patch){
+    const cls={approve:'ok',reject:'er',unavailable:'wa'}[rv.verdict]||'wa';
+    const title={approve:'Reviewer approved this patch',reject:'Reviewer rejected this patch. Regenerate it with guidance, or fix it by hand.',
+      unavailable:'The reviewer could not finish'}[rv.verdict]||'Review result unknown';
+    const box=mk('div','',('ib '+cls));box.appendChild(mk('div',title,'ib-t'));
+    const by=mk('div','Checked by '+(REVIEW_BY[rv.checked_by]||rv.checked_by||'the reviewer'));by.style.fontSize='11px';box.appendChild(by);
+    if((rv.reasons||[]).length)box.appendChild(list(rv.verdict==='approve'?'Why it was approved':rv.verdict==='reject'?'Why it was rejected':'What happened',rv.reasons));
+    if(rv.verdict==='approve'&&(rv.checks||[]).length)box.appendChild(list('Rule checks passed',rv.checks));
+    host.appendChild(box)}}
 
 function showDraft(kind,d){
   draftKind=kind;draftCase=current.id;$('draft-card').classList.remove('hid');
@@ -1894,7 +1919,11 @@ async function submitAnswers(force){
 $('btn-info').onclick=()=>act('Re-analysing…',()=>submitAnswers(false));
 $('btn-continue').onclick=()=>act('Re-analysing…',()=>submitAnswers(true));
 $('btn-review-issue').onclick=()=>{if(current&&current.issue_draft)showDraft('issue',current.issue_draft)};
-const doPatch=()=>act('Generating patch…',async()=>{current=await api('POST','/api/case/'+current.id+'/patch',{notes:$('patch-notes').value})});
+const doPatch=()=>act('Generating patch…',async()=>{
+  try{current=await api('POST','/api/case/'+current.id+'/patch',{notes:$('patch-notes').value})}
+  catch(e){ /* the server stored why no patch was generated: reload the case so the card shows it */
+    try{current=await api('GET','/api/case/'+current.id)}catch(_){}
+    throw e}});
 $('btn-patch').onclick=doPatch;$('btn-patch2').onclick=doPatch;
 const draftIssue=force=>act('Drafting issue…',async()=>{current=await api('POST','/api/case/'+current.id+'/draft/issue',force===true?{force:true}:{});showDraft('issue',current.issue_draft)});
 $('btn-issue').onclick=()=>draftIssue();$('btn-issue-cap').onclick=()=>draftIssue();
